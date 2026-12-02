@@ -1,6 +1,7 @@
 ---
 title: "Identifying Priority Regenerative Aquaculture Locations"
 description: "Final project for EDS 223"
+author: "Olivia Knapp"
 date: 12-02-2026
 citation:
     url: https://gingersknapp.github.io/posts/regenerative-aquaculture
