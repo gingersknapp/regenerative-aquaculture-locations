@@ -1,0 +1,196 @@
+---
+title: "Identifying Priority Regenerative Aquaculture Locations"
+description: "Final project for EDS 223"
+date: 12-02-2026
+citation:
+    url: https://gingersknapp.github.io/posts/regenerative-aquaculture
+---
+
+![illustration of a regenerative kelp and oyster farm, with horizontal rows of kelp and hanging shellfish cages swaying in swells. Fish and a seal swim among the kelp and oysters, while shorebirds perch on the kelp lines and anchor bouys](https://images.squarespace-cdn.com/content/v1/532df6e5e4b0bd8ef034de09/4ab09a54-8913-4219-a144-1f8c4a36a4fa/PSF+images-3.jpg)
+*Image courtesy of [Pacific Sea Farms](https://www.pacificseafarms.com/), a regenerative kelp and shellfish farm located off of Washington's Vashon Island*
+
+## What is Regenerative Aquaculture?
+
+When we think of regenerative agriculture, we tend to think of things like cover cropping and rotational grazing. We don't usually think about marine farming.  However, carefully planned and managed aquaculture can restore degraded marine ecosystems while providing resource-efficient foods. Spatial analysis has found that out of the nearly 50 million square kilometers of ocean suitable for restorative aquaculture, the United States has some of the highest opportunity for shellfish and seaweed cultivation while having low regional vulnerability and high climate mitigation opportunities[^1]. It is rife with stable, ideal opportunities to restore ocean habitats while providing efficient food sources and billions in direct and indirect economic output.
+
+While spatial analysis has shown general suitability on a global scale, finer scale spatial analysis can identify species- and region-specific suitable habitats for economically and ecologically important species.  This analysis demonstrates how geospatial analysis using open-source data and analysis tools can highlight areas suitable for restorative aquaculture off of the West Coast of the contiguous United States.
+
+
+## Two case studies: Oysters and Kelp
+
+Oyster and brown kelp farming provide excellent opportunities for restorative aquaculture in the Eastern North Pacific. Both provide habitat for an enormous diversity of fish and invertabrates, food and safety for iconic, at-risk animals like sea otters and shorebirds, and coastal protection from strong waves and tides.  From an economic perspective, both are some of the most resource-efficicent food sources, requiring near-zero input of feed, freshwater, or land and creating very little carbon emissions [^1]. Oysters are directly-consumable and their shells can be used for soil amendment and construction material.  Kelp like bull kelp and giant bladder kelp is used in a variety of products from dietary supplements to salad dressings to lotions to paint, and as organic fertilizer.  Both have diverse economic value and foundational ecological value.
+
+This analysis examines which Exclusive Economic Zones (EEZ) on the United States' West Coast are best suited for marine aquaculture of Olympia oysters (*Ostrea lurida*, the only oyster species native to the West Coast of North America) and two species of large brown kelp: giant kelp (*Macrocystis pyrifera*) and bull kelp (*Nereocystis luetkeana*).  Location suitability is determined based on the species' optimal range of sea surface temperature (SST) and depth.
+
+## The Data
+
+ Sea surface temperatures used in this analysis are obtained as raster files from the National Oceanic and Atmospheric Agency's (NOAA) 5km Daily Global Satellite Sea Surface Temperature Anomaly v3.1.  Measurements are taken as daily averages over a 5km resolution then averaged over four years between 2008 and 2012[^2].  Bathymetry (depth) measurements are taken from the General Bathymetric Chart of the Oceans (GEBCO)[^3]. Resolution of depth measurements is matched to the 5 km resolution of sea surface temperatures using bilinear resampling. Both data source files cover the West Coast of the United States and corresponding state Exclusive Economic Zones, sharing the same extents and coordinate referece systems of EPSG: 4326. Boundaries of Exclusive Economic Zones are designated based on Marineregions.org[^4].
+
+```{r, echo=FALSE, message=FALSE, results=FALSE, code-fold}
+
+# Load Packages
+library(terra) # raster handling
+library(tidyverse)
+library(tmap)
+library(spData) # spatial data
+library(spDataLarge) # spatial data
+library(stars)
+library(stringr)
+
+#Load data
+depth <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/depth.tif")
+sst_2008 <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/average_annual_sst_2008.tif")
+sst_2009 <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/average_annual_sst_2009.tif")
+sst_2010 <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/average_annual_sst_2010.tif")
+sst_2011 <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/average_annual_sst_2011.tif")
+sst_2012 <- rast("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/average_annual_sst_2012.tif")
+wc_regions <- st_read("C:/Users/olivi/Documents/localeds221/eds223/Assignments/EDS223-HW3/data/wc_regions_clean.shp")
+
+#Check that SST file crs match
+if (same.crs(sst_2008, sst_2009)&
+    same.crs(sst_2008, sst_2010)&
+    same.crs(sst_2008, sst_2011)&
+    same.crs(sst_2008, sst_2012)){
+} else{
+    warning("CRS do not match. Transform before joining")}
+
+# Combine sst files, take 4-year mean, and convert to celsius
+sst_mean_c <- c(sst_2008, sst_2009, sst_2010, sst_2011, sst_2012) |> 
+    mean(na.rm = TRUE) - 273.15
+
+#Adjust the crs of the depth raster to match the crs of the sst raster
+if (crs(sst_mean_c) == crs(depth)){
+}else{
+    crs(depth) <- crs (sst_mean_c)}
+
+#Resample the depth data to match the resolution of the SST and crop to match the extent of SST
+depth_cropped <- resample(depth, sst_mean_c, method = "bilinear") |> 
+                    crop(sst_mean_c)
+
+#Confirm crs, resolutions and extents match
+if(same.crs(sst_mean_c, depth_cropped)){
+} else {
+    warning("depth and sst raster crs do not match")}
+if(ext(depth_cropped) == ext(sst_mean_c)){
+} else {
+    warning("depth and sst raster extents do not match")}
+
+if(mean(res(depth_cropped) == res(sst_mean_c)) == 1) { 
+} else {
+    warning("depth and sst raster resolutions do not match")}
+```
+
+
+## Finding Suitable Locations
+
+The following function can be used to identify suitable locations for marine aquaculture a species'  temperature and depth range.  It provides a map of exclusive economic zones of the West Coast of the contiguous United States shaded by total area suitable for farming the given species.  Precise locations within zones with appropriate habitats for farming are indicated in red.
+```{r}
+# Create a function to map suitable locations for farming given a species, 
+suitable_farming_locations <- function(species, temp_min, temp_max, depth_min, depth_max) {
+    if (depth_max > 0) {
+        warning ("Depths expected as negative values or 0")}
+
+    # Categorize suitable temperatures
+    sst_rcl <- matrix(c(
+       -Inf, temp_min, 0,
+        temp_min, temp_max, 1,
+        temp_max, Inf, 0
+    ), ncol = 3, byrow = TRUE)
+    sst_zones <- classify(sst_mean_c, rcl = sst_rcl)
+    # Categorize suitable depths
+    depth_rcl <- matrix(c(
+        -Inf, depth_max, 0,
+        depth_max, depth_min, 1,
+        depth_min, Inf, 0
+    ), ncol =3, byrow = TRUE)
+    depth_zones <- classify(depth_cropped, rcl = depth_rcl)
+
+    #Create a mask to identify suitable farming areas
+    suitable <- c(sst_zones, depth_zones) |> lapp(fun = function(sst, depth) sst*depth)
+
+    suitable_zones_mask <- cellSize(suitable, unit = 'km', mask = TRUE) |> 
+        mask(suitable, maskvalues = 0)
+
+    # Make the crs of EEZ locations match crs of suitable locations
+    if (crs(wc_regions) != crs(suitable)){
+         sf::st_crs(wc_regions) <- terra::crs(suitable)
+    }
+
+    # Convert EEZ location data into a raster
+    eez_suitable <- rasterize(wc_regions, suitable, field = 'rgn_id')
+
+    # Calculate total area covered by suitable locations
+    eez_suitable_areas <- zonal(suitable_zones_mask, eez_suitable, fun = "sum", na.rm = TRUE) |> 
+        left_join(x = wc_regions, by = 'rgn_id') |> 
+        mutate(rgn = str_replace_all(rgn, " ", "\n") #Format EEZ names for mapping labels
+    )
+
+    # Create polygons to map suitable farming locations
+    suitable_locations <- as.polygons(suitable_zones_mask, dissolve = TRUE)
+
+    # Map EEZs by total suitable area
+    tmap_options(show.messages = FALSE,
+                 show.warnings = FALSE)
+    tm_basemap("Esri.OceanBasemap") +
+    tm_options(component.autoscale= FALSE) +
+    tm_shape(eez_suitable_areas) +
+        tm_polygons(fill = 'area',
+                    fill.legend = tm_legend(title = "Total Suitable Area\n(square km)"),
+                    fill.scale = tm_scale_continuous(values = 'seaborn.icefire'),
+                    fill_alpha = 0.5) +
+        tm_text(text = 'rgn',
+                size = 0.5,
+                col = 'black') +
+    tm_shape(suitable_locations) +
+        tm_polygons(
+            fill = 'red') +
+    tm_compass(position = tm_pos_in("right", "top")) +
+    tm_scalebar(position = tm_pos_out("center", "bottom")) +
+    tm_legend(postion = tm_pos_out('right', 'center')) +
+    tm_add_legend(fill = 'red',
+                  title = "Suitable Locations",
+                  type = 'polygons',
+                  position = tm_pos_out('right', 'center')) +
+    tm_title(paste("Total area per West Coast EEZ suitable\nfor", species, "farming"),
+            size = 1,
+            position = tm_pos_out("center", "top"))
+    }
+```
+
+### Olympia Oysters
+```{r, message=FALSE, warning = FALSE}
+# Identify suitable farming locations for oysters
+suitable_farming_locations('Olympia oysters', temp_min = 11, temp_max = 30, depth_min = 0, depth_max = -70)
+```
+
+Olympia oysters have an optimal temperature range of 11 to 30 degrees Celsius, and an optimal depth range of up to 70 meters [^5].  Considering both of these factors, this model indicates that the Central California has the greatest total area suitable for oyster farming, followed by Southern California and Washington.  Northern California is the least suited.  The majority of the suitable area in Central California lies in the San Francsisco and Monterey Bay areas, though appropriate locations can be found throughout much of the coastline.
+
+### Giant Kelp and Bull Kelp
+```{r, message=FALSE, warning=FALSE, fig.width = 10}
+# Identify suitable farming locations for giant bladder kelp
+giant_kelp <- suitable_farming_locations('giant bladder kelp', temp_min = 3, temp_max = 18, depth_min = 2, depth_max = -30)
+
+# Identify suitable farming locations for giant bladder kelp
+bull_kelp <- suitable_farming_locations('bull kelp', temp_min = 3, temp_max = 17, depth_min = 0, depth_max = -40)
+
+tmap_arrange(giant_kelp, bull_kelp)
+```
+
+Both kelps thrive in low temperature, but at slightly varying depths.  Giant kelp have an optimal temperature range of 3 to 17 degrees Celsius, and an optimal depth range of up to 40 meters[^6]. Bull kelp have an optimal temperature range of 3 to 18 degrees Celsius, and an optimal depth range of up to 30 meters[^6].  The model suggests that Washington is the best suited for the faming of both, followed by Cental California. Northern California is the least suitable. The majority of Washington's coastline is suitable for farming both species, though the range of appropriate habitat is larger for bull kelp due to its greater depth tolerance. In Central California, suitable locations for both species are restricted primarily to the San Francisco Bay, though a portion of the Monterey bay is also suitable for bull kelp. Additionally, a greater area of Southern California is suitable for bull kelp than giant kelp, including down to the San Diego area. Washington may find both kelp species suitable for aquaculture, but zones further south may find greater opportunity for bull kelp cultivation.
+
+## Further Application and Future Work
+
+This model does not exclusively apply commerically-significant species.  It can also assess the habitat ranges of at-risk species such as eelgrass and surfgrass, highlighting potential locations for conservation restoration.  Additionally, it can map ranges of pests and protective predators to suitable habitat locations, emphasizing areas where protective predators can be encouraged or where pests may pose a greater threat. For example, this model can further inform Olympia oyster aquaculture by highlighting areas where invasive whelks are likely to thrive, or finding suitable habitat that may overlap with habitat for protective cancerid crabs that prey on the invasive whelks[^7].
+
+However, this analysis oversimplifies the habitat needs of species by only considering depth and temperature. Other factors such as salinity and wave exposure also influence species survival and growth. This model can easily expand to incorporate data on other variables such salinity and wave exposure, handling them similarly to depth and sea surface temperature using open-source data.  This current iteration also assumes that all area is available for use, ignoring locations of marine protected areas and existing industries. Further work on this model can compare potential locations to current use and protected status, excluding areas covered by existing aquaculture or protected areas that prohibit aquaculture to further refine suitable locations.  While currently an oversimplification, this iteration serves as a proof-of-concept for a more complex model. 
+
+It is important to note that this method lacks any indication of high regenerative need areas. To optimize ecological benefits, this model must be paired with one that identifies degraded ecosystems. Such a method may compare historical species ranges to current ranges, then using this method to find suitable areas within those historic ranges that retain suitable environmental conditions. An additional method that assesses need for economic development can also be paired with this model to optimize social benefits of regenerative aquaculture.  Overall, this model illustrates how combining open-source data and analysis tools can create a reproducible model to identify suitable habitats that can be adapted to any input species' needed environmental conditions, facilitating regenerative aquaculture planning.
+
+[^1]: The Nature Conservancy. (2023). Restorative aquaculture for Nature and communities. TNC. https://www.nature.org/en-us/what-we-do/our-insights/perspectives/restorative-aquaculture-for-nature-and-communities/
+[^2]: Coral Reef Watch. (2018, August 1). Daily Global 5km Satellite Sea Surface Temperature Anomaly (Version 3.1). NOAA Coral Reef Watch Daily 5km satellite coral bleaching heat stress SST anomaly product (version 3.1). https://coralreefwatch.noaa.gov/product/5km/index_5km_ssta.php 
+[^3]: GEBCO Compilation Group (2022) GEBCO_2022 Grid (doi:10.5285/e0f0bb80-ab44-2739-e053-6c86abc0289c)
+[^4]: Flanders Marine Institute. (n.d.). EEZ boundaries. Marine regions. https://www.marineregions.org/eez.php
+[^5]: Palomares, M.L.D. and D. Pauly. Editors. 2026. SeaLifeBase. World Wide Web electronic publication. www.sealifebase.org, version (06/2026)
+[^6]: California Department of Fish and Wildlife. 2021. Giant Kelp and Bull Kelp, Macrocystis pyrifera and Nereocystis luetkeana, Enhanced Status Report.
+[^7]: Moskal, E. (2022). Scientists restore native oysters by bringing back an enemy of their predator. California Sea Grant. https://caseagrant.ucsd.edu/news/scientists-restore-native-oysters-bringing-back-enemy-their-predator 
+
