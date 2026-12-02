@@ -10,7 +10,7 @@ This project creates a generalizable analysis model to identify suitable locatio
 |README.md                      | README for the repository           |
 |analysis.qmd                   | Analysis code document              |
 |output                         | PNGs of figures from the analysis   |
-|blog_post.pdf                  | Exportable PDF of the analysis      |
+|Identifying_Priority_Regenerative_Aquaculture_Locations.pdf                 | Exportable PDF of the analysis      |
 |analysis_files                 | Files supporting blog_post.pdf      |
 |R                              | Funtion definition                  |
 |LICENSE                        | Use license                         |
